@@ -1,3 +1,4 @@
+import posixpath
 import networkx as nx
 
 from pathlib import PurePosixPath
@@ -6,6 +7,18 @@ from backend.app.services.dependency_parser import DependencyParser
 
 
 class ArchitectureService:
+
+    LANGUAGES = {
+        ".py": "Python",
+        ".js": "JavaScript",
+        ".jsx": "React",
+        ".ts": "TypeScript",
+        ".tsx": "TypeScript React"
+    }
+
+    JS_EXTENSIONS = [
+        ".js", ".jsx", ".ts", ".tsx"
+    ]
 
     def __init__(self):
         self.parser = DependencyParser()
@@ -19,7 +32,9 @@ class ArchitectureService:
 
         return path.replace("/", ".")
 
-    def resolve_import(self, file_path, dependency, modules):
+    def resolve_python_import(
+        self, file_path, dependency, modules
+    ):
 
         module = dependency["module"]
         level = dependency["level"]
@@ -54,56 +69,115 @@ class ArchitectureService:
 
             candidates.append(candidate)
 
-        return list({
+        return sorted({
             modules[candidate]
             for candidate in candidates
             if candidate in modules
         })
 
+    def resolve_js_import(
+        self, file_path, dependency, files
+    ):
+
+        module = dependency["module"]
+
+        if not module.startswith("."):
+            return []
+
+        parent = str(
+            PurePosixPath(file_path).parent
+        )
+
+        base = posixpath.normpath(
+            posixpath.join(parent, module)
+        )
+
+        candidates = [base]
+
+        for extension in self.JS_EXTENSIONS:
+
+            candidates.append(base + extension)
+
+            candidates.append(
+                f"{base}/index{extension}"
+            )
+
+        for candidate in candidates:
+
+            if candidate in files:
+                return [candidate]
+
+        return []
+
     def build_graph(self, files):
 
         graph = nx.DiGraph()
 
-        python_files = {
+        supported_files = {
             path: source
             for path, source in files.items()
-            if path.endswith(".py")
+            if PurePosixPath(path).suffix
+            in self.LANGUAGES
         }
 
         modules = {
             self.module_name(path): path
-            for path in python_files
+            for path in supported_files
+            if path.endswith(".py")
         }
 
-        for path in python_files:
+        for path in supported_files:
+
+            extension = PurePosixPath(path).suffix
 
             graph.add_node(
                 path,
-                language="Python"
+                language=self.LANGUAGES[extension]
             )
 
-        for path, source in python_files.items():
+        for path, source in supported_files.items():
 
-            imports = self.parser.parse_python_imports(
-                source
-            )
+            extension = PurePosixPath(path).suffix
 
-            for dependency in imports:
+            if extension == ".py":
 
-                targets = self.resolve_import(
-                    path,
-                    dependency,
-                    modules
+                dependencies = (
+                    self.parser.parse_python_imports(
+                        source
+                    )
                 )
 
-                for target in targets:
+                for dependency in dependencies:
 
-                    if target != path:
+                    targets = self.resolve_python_import(
+                        path, dependency, modules
+                    )
 
-                        graph.add_edge(
-                            path,
-                            target
-                        )
+                    for target in targets:
+
+                        if target != path:
+                            graph.add_edge(path, target)
+
+            else:
+
+                dependencies = (
+                    self.parser.parse_js_imports(
+                        source, extension
+                    )
+                )
+
+                for dependency in dependencies:
+
+                    targets = self.resolve_js_import(
+                        path,
+                        dependency,
+                        supported_files
+                    )
+
+                    for target in targets:
+
+                        if target != path:
+                            graph.add_edge(path, target)
 
         circular_groups = [
             sorted(group)
@@ -120,7 +194,7 @@ class ArchitectureService:
             nodes.append({
                 "id": node,
                 "label": PurePosixPath(node).name,
-                "language": "Python",
+                "language": graph.nodes[node]["language"],
                 "incoming": graph.in_degree(node),
                 "outgoing": graph.out_degree(node)
             })
@@ -156,4 +230,3 @@ class ArchitectureService:
             "circular_dependencies": circular_groups,
             "important_modules": important_modules
         }
-    

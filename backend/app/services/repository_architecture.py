@@ -54,10 +54,12 @@ class RepositoryArchitecture:
 
             for file in files:
 
-                if file["language"] != "Python":
-                    continue
-
                 file_path = repo_path / file["path"]
+
+                if file_path.suffix not in (
+                    ArchitectureService.LANGUAGES
+                ):
+                    continue
 
                 sources[file["path"]] = file_path.read_text(
                     encoding="utf-8",
@@ -65,7 +67,9 @@ class RepositoryArchitecture:
                 )
 
             architecture = (
-                self.architecture_service.build_graph(sources)
+                self.architecture_service.build_graph(
+                    sources
+                )
             )
 
             return {
