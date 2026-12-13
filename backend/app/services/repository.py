@@ -2,14 +2,24 @@ import os
 import re
 import subprocess
 import tempfile
+
 from pathlib import Path
 from urllib.parse import urlparse
+
 from backend.app.services.parser import parse_python_code
 from backend.app.services.js_parser import parse_js_code
+from backend.app.services.chunker import chunk_text
+
 
 IGNORED_DIRS = {
-    ".git", "node_modules", "__pycache__",
-    ".venv", ".venv-1", "venv", "dist", "build"
+    ".git",
+    "node_modules",
+    "__pycache__",
+    ".venv",
+    ".venv-1",
+    "venv",
+    "dist",
+    "build"
 }
 
 LANGUAGES = {
@@ -61,6 +71,7 @@ def scan_repository(repo_path: Path):
     languages = {}
 
     for root, dirs, filenames in os.walk(repo_path):
+
         dirs[:] = [
             d for d in dirs
             if d not in IGNORED_DIRS
@@ -87,16 +98,12 @@ def scan_repository(repo_path: Path):
             language = LANGUAGES[extension]
 
             files.append({
-                "path": file_path.relative_to(
-                    repo_path
-                ).as_posix(),
+                "path": file_path.relative_to(repo_path).as_posix(),
                 "language": language,
                 "size": file_path.stat().st_size
             })
 
-            languages[language] = (
-                languages.get(language, 0) + 1
-            )
+            languages[language] = languages.get(language, 0) + 1
 
             if len(files) >= MAX_FILES:
                 return files, languages
@@ -108,11 +115,13 @@ def ingest_repository(url: str):
     validated_url = validate_github_url(url)
 
     with tempfile.TemporaryDirectory() as temp_dir:
+
         repo_path = Path(temp_dir) / "repository"
 
         subprocess.run(
             [
-                "git", "clone",
+                "git",
+                "clone",
                 "--depth", "1",
                 "--single-branch",
                 "--",
@@ -134,6 +143,7 @@ def ingest_repository(url: str):
         chunks = []
 
         for file in files:
+
             file_path = repo_path / file["path"]
             language = file["language"]
 
@@ -142,11 +152,25 @@ def ingest_repository(url: str):
                 errors="replace"
             )
 
+            # General text chunking
+            chunks.extend(
+                chunk_text(
+                    source,
+                    file["path"],
+                    language
+                )
+            )
+
+            # Python AST parsing
             if language == "Python":
                 chunks.extend(
-                    parse_python_code(source, file["path"])
+                    parse_python_code(
+                        source,
+                        file["path"]
+                    )
                 )
 
+            # JavaScript and TypeScript parsing
             elif language in {
                 "JavaScript",
                 "TypeScript",
