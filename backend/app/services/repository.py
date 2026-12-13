@@ -5,7 +5,7 @@ import tempfile
 from pathlib import Path
 from urllib.parse import urlparse
 from backend.app.services.parser import parse_python_code
-
+from backend.app.services.js_parser import parse_js_code
 
 IGNORED_DIRS = {
     ".git", "node_modules", "__pycache__",
@@ -134,16 +134,31 @@ def ingest_repository(url: str):
         chunks = []
 
         for file in files:
-            if file["language"] == "Python":
-                file_path = repo_path / file["path"]
+            file_path = repo_path / file["path"]
+            language = file["language"]
 
-                source = file_path.read_text(
-                    encoding="utf-8",
-                    errors="replace"
-                )
+            source = file_path.read_text(
+                encoding="utf-8",
+                errors="replace"
+            )
 
+            if language == "Python":
                 chunks.extend(
                     parse_python_code(source, file["path"])
+                )
+
+            elif language in {
+                "JavaScript",
+                "TypeScript",
+                "React",
+                "TypeScript React"
+            }:
+                chunks.extend(
+                    parse_js_code(
+                        source,
+                        file["path"],
+                        language
+                    )
                 )
 
         return {
