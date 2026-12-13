@@ -18,6 +18,8 @@ class AgentState(TypedDict, total=False):
     provider: str | None
     steps: list
     results: list
+    analysis: dict
+    fixes: dict
 
 
 class CodeAgent:
@@ -59,72 +61,146 @@ class CodeAgent:
         action = state["plan"][state["current_step"]]
 
         updates = {
-            "current_step": state["current_step"] + 1,
-            "steps": state["steps"] + [
-                f"Executed: {action}"
-            ]
+            "current_step": state["current_step"] + 1
         }
 
-        if action == "repository_info":
+        answer = ""
 
-            result = {
-                "indexed": state["indexed"],
-                "repository": state.get("repository")
-            }
+        try:
 
-            updates["answer"] = (
-                f"Indexed repository: {state['repository']}"
-                if state["indexed"]
-                else "No repository is indexed."
-            )
+            if action == "repository_info":
 
-        elif not state["indexed"]:
-
-            result = {
-                "error": "Please index a repository first."
-            }
-
-            updates["answer"] = result["error"]
-
-        elif action == "search_code":
-
-            result = await self.mcp_client.call_tool(
-                "search_code",
-                {
-                    "query": state["question"],
-                    "top_k": 5
+                result = {
+                    "indexed": state["indexed"],
+                    "repository": state.get("repository")
                 }
-            )
 
-            sources = result.get("sources", [])
+                answer = (
+                    f"Indexed repository: {state['repository']}"
+                    if state["indexed"]
+                    else "No repository is indexed."
+                )
 
-            updates["sources"] = sources
-            updates["answer"] = result.get(
-                "error",
-                f"Found {len(sources)} relevant code chunks."
-            )
+            elif not state["indexed"]:
 
-        elif action == "explain_code":
-
-            result = await self.mcp_client.call_tool(
-                "explain_code",
-                {
-                    "question": state["question"],
-                    "top_k": 5
+                result = {
+                    "error": "Please index a repository first."
                 }
-            )
 
-            updates["answer"] = result.get(
-                "answer",
-                result.get("error", "")
-            )
+                answer = result["error"]
 
-            updates["provider"] = result.get("provider")
-            updates["sources"] = result.get("sources", [])
+            elif action == "search_code":
 
-        else:
+                result = await self.mcp_client.call_tool(
+                    "search_code",
+                    {
+                        "query": state["question"],
+                        "top_k": 5
+                    }
+                )
 
-            result = {"error": "Unsupported action"}
+                sources = result.get("sources", [])
+                updates["sources"] = sources
+
+                answer = result.get(
+                    "error",
+                    f"Found {len(sources)} relevant code chunks."
+                )
+
+            elif action == "explain_code":
+
+                result = await self.mcp_client.call_tool(
+                    "explain_code",
+                    {
+                        "question": state["question"],
+                        "top_k": 5
+                    }
+                )
+
+                answer = result.get(
+                    "answer",
+                    result.get("error", "")
+                )
+
+                updates["provider"] = result.get("provider")
+                updates["sources"] = result.get("sources", [])
+
+            elif action == "analyze_repository":
+
+                result = await self.mcp_client.call_tool(
+                    "analyze_repository", {}
+                )
+
+                updates["analysis"] = result
+
+                if "error" in result:
+
+                    answer = result["error"]
+
+                elif result.get("status") == "no_python_files":
+
+                    answer = "No supported Python files found."
+
+                else:
+
+                    answer = (
+                        "Static analysis completed.\n"
+                        f"Analyzed files: "
+                        f"{result.get('analyzed_files', 0)}\n"
+                        f"Total findings: "
+                        f"{result.get('total_issues', 0)}\n"
+                        f"Security findings: "
+                        f"{result.get('security_issues', 0)}\n"
+                        f"Code quality findings: "
+                        f"{result.get('quality_issues', 0)}"
+                    )
+
+            elif action == "suggest_fixes":
+
+                result = await self.mcp_client.call_tool(
+                    "suggest_fixes",
+                    {"max_issues": 5}
+                )
+
+                updates["fixes"] = result
+
+                if "error" in result:
+
+                    answer = result["error"]
+
+                else:
+
+                    answer = result.get(
+                        "answer",
+                        "No recommendations available."
+                    )
+
+                    updates["provider"] = result.get(
+                        "provider"
+                    )
+
+            else:
+
+                result = {"error": "Unsupported action"}
+                answer = result["error"]
+
+        except Exception:
+
+            result = {"error": "Tool execution failed"}
+            answer = result["error"]
+
+        status = "Failed" if "error" in result else "Executed"
+
+        updates["steps"] = state["steps"] + [
+            f"{status}: {action}"
+        ]
+
+        updates["answer"] = "\n\n".join(
+            text for text in [
+                state.get("answer", ""),
+                answer
+            ] if text
+        )
 
         updates["results"] = state["results"] + [
             {
@@ -159,7 +235,11 @@ class CodeAgent:
         )
 
         workflow.add_edge(START, "plan")
-        workflow.add_edge("plan", "check_repository")
+
+        workflow.add_edge(
+            "plan",
+            "check_repository"
+        )
 
         workflow.add_edge(
             "check_repository",
@@ -184,7 +264,8 @@ class CodeAgent:
             "steps": [],
             "results": [],
             "sources": [],
+            "analysis": {},
+            "fixes": {},
             "provider": None,
             "answer": ""
         })
-    
