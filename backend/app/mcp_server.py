@@ -1,4 +1,5 @@
 import sys
+
 from contextlib import redirect_stdout
 from threading import Lock
 
@@ -8,12 +9,17 @@ from backend.app.services.rag_service import RAGService
 from backend.app.tools.code_tools import CodeTools
 from backend.app.services.repository_analyzer import RepositoryAnalyzer
 from backend.app.services.fix_service import FixService
+from backend.app.services.repository_architecture import RepositoryArchitecture
+from backend.app.services.test_generator import TestGenerator
 
 
 mcp = FastMCP("CodeNavoAI")
 
 rag_service = None
 code_tools = None
+analysis_cache = None
+architecture_cache = None
+
 lock = Lock()
 
 
@@ -21,23 +27,23 @@ lock = Lock()
 def index_repository(url: str) -> dict:
     """Download and index a public GitHub repository."""
 
-    global rag_service, code_tools
+    global rag_service
+    global code_tools
+    global analysis_cache
+    global architecture_cache
 
     with lock:
+
         with redirect_stdout(sys.stderr):
 
-            print("Loading embedding model...", file=sys.stderr)
-
             service = RAGService()
-
-            print("Indexing repository...", file=sys.stderr)
-
             result = service.index_repository(url)
 
             rag_service = service
             code_tools = CodeTools(service)
 
-            print("Indexing completed.", file=sys.stderr)
+            analysis_cache = None
+            architecture_cache = None
 
         return result
 
@@ -51,27 +57,25 @@ def search_code(query: str, top_k: int = 5) -> dict:
         if code_tools is None:
             return {"error": "Index a repository first"}
 
-        with redirect_stdout(sys.stderr):
-            return code_tools.search_code(
-                query,
-                max(1, min(top_k, 20))
-            )
+        return code_tools.search_code(
+            query,
+            max(1, min(top_k, 20))
+        )
 
 
 @mcp.tool()
 def explain_code(question: str, top_k: int = 5) -> dict:
-    """Explain repository code using AI and source citations."""
+    """Explain repository code with AI and citations."""
 
     with lock:
 
         if code_tools is None:
             return {"error": "Index a repository first"}
 
-        with redirect_stdout(sys.stderr):
-            return code_tools.explain_code(
-                question,
-                max(1, min(top_k, 20))
-            )
+        return code_tools.explain_code(
+            question,
+            max(1, min(top_k, 20))
+        )
 
 
 @mcp.tool()
@@ -86,68 +90,117 @@ def repository_info() -> dict:
         return code_tools.repository_info()
 
 
+def get_analysis():
+
+    global analysis_cache
+
+    if rag_service is None:
+        return {"error": "Index a repository first"}
+
+    if analysis_cache is None:
+
+        analysis_cache = (
+            RepositoryAnalyzer().analyze_repository(
+                rag_service.repository
+            )
+        )
+
+    return analysis_cache
+
+
 @mcp.tool()
 def analyze_repository() -> dict:
     """Detect potential security and code quality issues."""
 
     with lock:
 
-        if rag_service is None:
-            return {"error": "Index a repository first"}
+        try:
+            return get_analysis()
 
-        repository = rag_service.repository
-
-        if repository is None:
-            return {"error": "No repository available"}
-
-    try:
-
-        analyzer = RepositoryAnalyzer()
-
-        return analyzer.analyze_repository(repository)
-
-    except Exception:
-
-        return {"error": "Repository analysis failed"}
+        except Exception:
+            return {"error": "Repository analysis failed"}
 
 
 @mcp.tool()
 def suggest_fixes(max_issues: int = 5) -> dict:
-    """Analyze repository findings and suggest AI-powered fixes."""
+    """Suggest fixes for static analysis findings."""
+
+    with lock:
+
+        try:
+
+            analysis = get_analysis()
+
+            if "error" in analysis:
+                return analysis
+
+            recommendations = FixService().suggest_fixes(
+                analysis.get("issues", []),
+                max_issues=max(1, min(max_issues, 10))
+            )
+
+            return {
+                "repository": rag_service.repository,
+                **recommendations
+            }
+
+        except Exception:
+
+            return {"error": "Fix recommendation failed"}
+
+
+@mcp.tool()
+def analyze_architecture() -> dict:
+    """Build a repository dependency graph."""
+
+    global architecture_cache
 
     with lock:
 
         if rag_service is None:
             return {"error": "Index a repository first"}
 
-        repository = rag_service.repository
+        try:
 
-        if repository is None:
-            return {"error": "No repository available"}
+            if architecture_cache is None:
 
-    try:
+                architecture_cache = (
+                    RepositoryArchitecture().analyze_repository(
+                        rag_service.repository
+                    )
+                )
 
-        analyzer = RepositoryAnalyzer()
+            return architecture_cache
 
-        analysis = analyzer.analyze_repository(repository)
+        except Exception:
 
-        issues = analysis.get("issues", [])
+            return {"error": "Architecture analysis failed"}
 
-        fix_service = FixService()
 
-        recommendations = fix_service.suggest_fixes(
-            issues,
-            max_issues=max(1, min(max_issues, 10))
-        )
+@mcp.tool()
+def generate_tests(question: str, top_k: int = 5) -> dict:
+    """Generate illustrative unit tests from repository code."""
 
-        return {
-            "repository": repository,
-            **recommendations
-        }
+    with lock:
 
-    except Exception:
+        if rag_service is None:
+            return {"error": "Index a repository first"}
 
-        return {"error": "Fix recommendation failed"}
+        try:
+
+            retrieved = rag_service.retrieve(
+                question,
+                top_k=max(1, min(top_k, 5))
+            )
+
+            return TestGenerator().generate_tests(
+                question,
+                retrieved.get("sources", [])
+            )
+
+        except Exception:
+
+            return {"error": "Test generation failed"}
 
 
 if __name__ == "__main__":
