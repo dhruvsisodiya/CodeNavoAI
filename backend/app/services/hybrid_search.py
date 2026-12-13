@@ -1,6 +1,6 @@
 from backend.app.services.embeddings import EmbeddingService
-from backend.app.services.vector_store import VectorStore
 from backend.app.services.keyword_search import KeywordSearch
+from backend.app.services.vector_store import VectorStore
 
 
 class HybridSearch:

@@ -2,14 +2,12 @@ import os
 import re
 import subprocess
 import tempfile
-
 from pathlib import Path
 from urllib.parse import urlparse
 
-from backend.app.services.parser import parse_python_code
-from backend.app.services.js_parser import parse_js_code
 from backend.app.services.chunker import chunk_text
-
+from backend.app.services.js_parser import parse_js_code
+from backend.app.services.parser import parse_python_code
 
 IGNORED_DIRS = {
     ".git",

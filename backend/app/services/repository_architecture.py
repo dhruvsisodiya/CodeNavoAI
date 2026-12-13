@@ -1,17 +1,10 @@
 import os
 import subprocess
 import tempfile
-
 from pathlib import Path
 
-from backend.app.services.repository import (
-    validate_github_url,
-    scan_repository
-)
-
-from backend.app.services.architecture_service import (
-    ArchitectureService
-)
+from backend.app.services.architecture_service import ArchitectureService
+from backend.app.services.repository import scan_repository, validate_github_url
 
 
 class RepositoryArchitecture:

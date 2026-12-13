@@ -14,47 +14,43 @@ class MCPClient:
 
         async with streamablehttp_client(
             self.url
-        ) as (read, write, _):
+        ) as (read, write, _), ClientSession(
+            read,
+            write,
+            read_timeout_seconds=timedelta(minutes=5)
+        ) as session:
 
-            async with ClientSession(
-                read,
-                write,
-                read_timeout_seconds=timedelta(minutes=5)
-            ) as session:
+            await session.initialize()
 
-                await session.initialize()
+            result = await session.call_tool(
+                tool_name,
+                arguments=arguments
+            )
 
-                result = await session.call_tool(
-                    tool_name,
-                    arguments=arguments
-                )
+            if result.isError:
+                raise RuntimeError("MCP tool execution failed")
 
-                if result.isError:
-                    raise RuntimeError("MCP tool execution failed")
+            for content in result.content:
+                if content.type == "text":
+                    return json.loads(content.text)
 
-                for content in result.content:
-                    if content.type == "text":
-                        return json.loads(content.text)
-
-                raise RuntimeError("No MCP response received")
+            raise RuntimeError("No MCP response received")
 
     async def list_tools(self):
 
         async with streamablehttp_client(
             self.url
-        ) as (read, write, _):
+        ) as (read, write, _), ClientSession(read, write) as session:
 
-            async with ClientSession(read, write) as session:
+            await session.initialize()
 
-                await session.initialize()
+            result = await session.list_tools()
 
-                result = await session.list_tools()
-
-                return [
-                    {
-                        "name": tool.name,
-                        "description": tool.description,
-                        "schema": tool.inputSchema
-                    }
-                    for tool in result.tools
-                ]
+            return [
+                {
+                    "name": tool.name,
+                    "description": tool.description,
+                    "schema": tool.inputSchema
+                }
+                for tool in result.tools
+            ]

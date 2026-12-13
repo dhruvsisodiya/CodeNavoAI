@@ -3,11 +3,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from backend.app.services.repository import (
-    validate_github_url,
-    scan_repository
-)
 from backend.app.services.code_analyzer import CodeAnalyzer
+from backend.app.services.repository import scan_repository, validate_github_url
 
 
 class RepositoryAnalyzer:

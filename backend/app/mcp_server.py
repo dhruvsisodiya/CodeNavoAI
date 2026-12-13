@@ -1,17 +1,16 @@
-import sys
-
-from contextlib import redirect_stdout
+import logging
 from threading import Lock
 
 from mcp.server.fastmcp import FastMCP
 
-from backend.app.services.rag_service import RAGService
-from backend.app.tools.code_tools import CodeTools
-from backend.app.services.repository_analyzer import RepositoryAnalyzer
 from backend.app.services.fix_service import FixService
+from backend.app.services.rag_service import RAGService
+from backend.app.services.repository_analyzer import RepositoryAnalyzer
 from backend.app.services.repository_architecture import RepositoryArchitecture
 from backend.app.services.test_generator import TestGenerator
+from backend.app.tools.code_tools import CodeTools
 
+logger = logging.getLogger(__name__)
 
 mcp = FastMCP("CodeNavoAI")
 
@@ -34,16 +33,14 @@ def index_repository(url: str) -> dict:
 
     with lock:
 
-        with redirect_stdout(sys.stderr):
+        service = RAGService()
+        result = service.index_repository(url)
 
-            service = RAGService()
-            result = service.index_repository(url)
+        rag_service = service
+        code_tools = CodeTools(service)
 
-            rag_service = service
-            code_tools = CodeTools(service)
-
-            analysis_cache = None
-            architecture_cache = None
+        analysis_cache = None
+        architecture_cache = None
 
         return result
 
@@ -59,7 +56,7 @@ def search_code(query: str, top_k: int = 5) -> dict:
 
         return code_tools.search_code(
             query,
-            max(1, min(top_k, 20))
+            max(1, min(top_k, 20)),
         )
 
 
@@ -74,7 +71,7 @@ def explain_code(question: str, top_k: int = 5) -> dict:
 
         return code_tools.explain_code(
             question,
-            max(1, min(top_k, 20))
+            max(1, min(top_k, 20)),
         )
 
 
@@ -117,7 +114,13 @@ def analyze_repository() -> dict:
         try:
             return get_analysis()
 
-        except Exception:
+        except Exception as error:  # noqa: BLE001
+
+            logger.warning(
+                "Repository analysis failed: %s",
+                type(error).__name__,
+            )
+
             return {"error": "Repository analysis failed"}
 
 
@@ -136,15 +139,20 @@ def suggest_fixes(max_issues: int = 5) -> dict:
 
             recommendations = FixService().suggest_fixes(
                 analysis.get("issues", []),
-                max_issues=max(1, min(max_issues, 10))
+                max_issues=max(1, min(max_issues, 10)),
             )
 
             return {
                 "repository": rag_service.repository,
-                **recommendations
+                **recommendations,
             }
 
-        except Exception:
+        except Exception as error:  # noqa: BLE001
+
+            logger.warning(
+                "Fix recommendation failed: %s",
+                type(error).__name__,
+            )
 
             return {"error": "Fix recommendation failed"}
 
@@ -172,7 +180,12 @@ def analyze_architecture() -> dict:
 
             return architecture_cache
 
-        except Exception:
+        except Exception as error:  # noqa: BLE001
+
+            logger.warning(
+                "Architecture analysis failed: %s",
+                type(error).__name__,
+            )
 
             return {"error": "Architecture analysis failed"}
 
@@ -190,15 +203,20 @@ def generate_tests(question: str, top_k: int = 5) -> dict:
 
             retrieved = rag_service.retrieve(
                 question,
-                top_k=max(1, min(top_k, 5))
+                top_k=max(1, min(top_k, 5)),
             )
 
             return TestGenerator().generate_tests(
                 question,
-                retrieved.get("sources", [])
+                retrieved.get("sources", []),
             )
 
-        except Exception:
+        except Exception as error:  # noqa: BLE001
+
+            logger.warning(
+                "Test generation failed: %s",
+                type(error).__name__,
+            )
 
             return {"error": "Test generation failed"}
 

@@ -1,14 +1,15 @@
-import posixpath
-import networkx as nx
-
+﻿import posixpath
 from pathlib import PurePosixPath
+from typing import ClassVar
+
+import networkx as nx
 
 from backend.app.services.dependency_parser import DependencyParser
 
 
 class ArchitectureService:
 
-    LANGUAGES = {
+    LANGUAGES: ClassVar[dict[str, str]] = {
         ".py": "Python",
         ".js": "JavaScript",
         ".jsx": "React",
@@ -16,7 +17,7 @@ class ArchitectureService:
         ".tsx": "TypeScript React"
     }
 
-    JS_EXTENSIONS = [
+    JS_EXTENSIONS: ClassVar[list[str]] = [
         ".js", ".jsx", ".ts", ".tsx"
     ]
 

@@ -3,7 +3,6 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from backend.app.api.mcp_routes import router
 
-
 app = FastAPI(
     title="CodeNavoAI",
     description="Agentic Codebase Intelligence Platform",

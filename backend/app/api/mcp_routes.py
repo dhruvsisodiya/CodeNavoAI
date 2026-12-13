@@ -1,9 +1,8 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from backend.app.services.mcp_client import MCPClient
 from backend.app.agents.code_agent import CodeAgent
-
+from backend.app.services.mcp_client import MCPClient
 
 router = APIRouter(
     prefix="/api",

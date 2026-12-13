@@ -1,9 +1,8 @@
 import ast
 
-from tree_sitter import Language, Parser
-
 import tree_sitter_javascript
 import tree_sitter_typescript
+from tree_sitter import Language, Parser
 
 
 class DependencyParser:

@@ -1,8 +1,8 @@
 import json
 
-from backend.app.services.repository import ingest_repository
 from backend.app.services.hybrid_search import HybridSearch
 from backend.app.services.llm_service import LLMService
+from backend.app.services.repository import ingest_repository
 
 
 class RAGService:
