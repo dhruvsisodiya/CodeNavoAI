@@ -1,14 +1,12 @@
-import { useEffect, useState } from "react";
-
+import { lazy, Suspense, useEffect, useState } from "react";
 import Sidebar from "./components/Sidebar";
 import Dashboard from "./pages/Dashboard";
-import AIWorkspace from "./pages/AIWorkspace";
-import Security from "./pages/Security";
-import Architecture from "./pages/Architecture";
-
 import { getRepository } from "./services/api";
-
 import "./App.css";
+
+const AIWorkspace = lazy(() => import("./pages/AIWorkspace"));
+const Security = lazy(() => import("./pages/Security"));
+const Architecture = lazy(() => import("./pages/Architecture"));
 
 export default function App() {
   const [active, setActive] = useState("dashboard");
@@ -17,9 +15,7 @@ export default function App() {
   useEffect(() => {
     getRepository()
       .then((data) => {
-        if (data.indexed) {
-          setRepository(data);
-        }
+        if (data.indexed) setRepository(data);
       })
       .catch(() => {});
   }, []);
@@ -61,7 +57,15 @@ export default function App() {
           </span>
         </header>
 
-        {renderWorkspace()}
+        <Suspense
+          fallback={
+            <div className="panel">
+              Loading workspace...
+            </div>
+          }
+        >
+          {renderWorkspace()}
+        </Suspense>
       </main>
     </div>
   );
