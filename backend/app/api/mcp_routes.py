@@ -1,12 +1,13 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from backend.app.agents.code_agent import CodeAgent
 from backend.app.services.mcp_client import MCPClient
+from backend.app.services.rate_limiter import limiter
 
 router = APIRouter(
     prefix="/api",
-    tags=["CodeNavoAI"]
+    tags=["CodeNavoAI"],
 )
 
 client = MCPClient()
@@ -33,101 +34,125 @@ async def execute_tool(name, arguments):
     except Exception as error:
         raise HTTPException(
             status_code=503,
-            detail="MCP service unavailable or tool execution failed"
+            detail="MCP service unavailable or tool execution failed",
         ) from error
 
     if "error" in result:
         raise HTTPException(
             status_code=400,
-            detail=result["error"]
+            detail=result["error"],
         )
 
     return result
 
 
 @router.post("/index")
-async def index_repository(request: RepositoryRequest):
+@limiter.limit("3/minute")
+async def index_repository(
+    request: Request,
+    payload: RepositoryRequest,
+):
 
     return await execute_tool(
         "index_repository",
-        {"url": request.url}
+        {"url": payload.url},
     )
 
 
 @router.get("/repository")
-async def repository_info():
+@limiter.limit("60/minute")
+async def repository_info(request: Request):
 
     return await execute_tool(
         "repository_info",
-        {}
+        {},
     )
 
 
 @router.post("/search")
-async def search_code(request: QuestionRequest):
+@limiter.limit("30/minute")
+async def search_code(
+    request: Request,
+    payload: QuestionRequest,
+):
 
     return await execute_tool(
         "search_code",
         {
-            "query": request.question,
-            "top_k": request.top_k
-        }
+            "query": payload.question,
+            "top_k": payload.top_k,
+        },
     )
 
 
 @router.post("/ask")
-async def ask_repository(request: QuestionRequest):
+@limiter.limit("10/minute")
+async def ask_repository(
+    request: Request,
+    payload: QuestionRequest,
+):
 
     return await execute_tool(
         "explain_code",
         {
-            "question": request.question,
-            "top_k": request.top_k
-        }
+            "question": payload.question,
+            "top_k": payload.top_k,
+        },
     )
 
 
 @router.get("/analysis")
-async def analyze_repository():
+@limiter.limit("5/minute")
+async def analyze_repository(request: Request):
 
     return await execute_tool(
         "analyze_repository",
-        {}
+        {},
     )
 
 
 @router.post("/fixes")
-async def suggest_fixes(request: FixRequest):
+@limiter.limit("5/minute")
+async def suggest_fixes(
+    request: Request,
+    payload: FixRequest,
+):
 
     return await execute_tool(
         "suggest_fixes",
-        {"max_issues": request.max_issues}
+        {"max_issues": payload.max_issues},
     )
 
 
 @router.get("/architecture")
-async def architecture():
+@limiter.limit("5/minute")
+async def architecture(request: Request):
 
     return await execute_tool(
         "analyze_architecture",
-        {}
+        {},
     )
 
 
 @router.post("/tests")
-async def generate_tests(request: QuestionRequest):
+@limiter.limit("5/minute")
+async def generate_tests(
+    request: Request,
+    payload: QuestionRequest,
+):
 
     return await execute_tool(
         "generate_tests",
         {
-            "question": request.question,
-            "top_k": min(request.top_k, 5)
-        }
+            "question": payload.question,
+            "top_k": min(payload.top_k, 5),
+        },
     )
 
 
 @router.get("/tools")
-async def available_tools():
+@limiter.limit("30/minute")
+async def available_tools(request: Request):
 
     try:
         return await client.list_tools()
@@ -135,20 +160,24 @@ async def available_tools():
     except Exception as error:
         raise HTTPException(
             status_code=503,
-            detail="MCP service unavailable"
+            detail="MCP service unavailable",
         ) from error
 
 
 @router.post("/agent")
-async def run_agent(request: QuestionRequest):
+@limiter.limit("5/minute")
+async def run_agent(
+    request: Request,
+    payload: QuestionRequest,
+):
 
     try:
         return await CodeAgent().run(
-            request.question
+            payload.question,
         )
 
     except Exception as error:
         raise HTTPException(
             status_code=503,
-            detail="Agent execution failed"
+            detail="Agent execution failed",
         ) from error
