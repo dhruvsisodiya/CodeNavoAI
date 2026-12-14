@@ -10,7 +10,17 @@ class KeywordSearch:
         self.index = None
 
     def tokenize(self, text):
-        return re.findall(r"\w+", text.lower())
+        text = re.sub(
+            r"([A-Z]+)([A-Z][a-z])", r"\1 \2", text
+        )
+
+        text = re.sub(
+            r"([a-z0-9])([A-Z])", r"\1 \2", text
+        )
+
+        text = text.replace("_", " ")
+
+        return re.findall(r"[a-z0-9]+", text.lower())
 
     def build(self, chunks):
         self.chunks = chunks
@@ -22,6 +32,8 @@ class KeywordSearch:
         corpus = [
             self.tokenize(
                 f"{chunk.get('file', '')} "
+                f"{chunk.get('file', '')} "
+                f"{chunk.get('name', '')} "
                 f"{chunk.get('name', '')} "
                 f"{chunk['code']}"
             )
@@ -35,9 +47,12 @@ class KeywordSearch:
         if self.index is None or top_k <= 0:
             return []
 
-        scores = self.index.get_scores(
-            self.tokenize(query)
-        )
+        tokens = self.tokenize(query)
+
+        if not tokens:
+            return []
+
+        scores = self.index.get_scores(tokens)
 
         indices = scores.argsort()[::-1][:top_k]
 
@@ -49,4 +64,3 @@ class KeywordSearch:
             for i in indices
             if scores[i] > 0
         ]
-    

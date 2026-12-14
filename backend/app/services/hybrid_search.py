@@ -10,6 +10,9 @@ class HybridSearch:
         self.vector_store = VectorStore()
         self.keyword_search = KeywordSearch()
 
+        self.semantic_weight = 0.75
+        self.keyword_weight = 0.25
+
     def build(self, chunks):
         self.vector_store = VectorStore()
         self.keyword_search.build(chunks)
@@ -24,15 +27,18 @@ class HybridSearch:
             for chunk in chunks
         ]
 
-        embeddings = self.embedding_service.generate_embeddings(texts)
+        embeddings = self.embedding_service.generate_embeddings(
+            texts
+        )
+
         self.vector_store.add(embeddings, chunks)
 
     def search(self, query, top_k=5):
         if not query.strip() or top_k <= 0:
             return []
 
-        query_embedding = self.embedding_service.generate_embeddings(
-            [query]
+        query_embedding = (
+            self.embedding_service.generate_embeddings([query])
         )
 
         semantic_results = self.vector_store.search(
@@ -48,7 +54,12 @@ class HybridSearch:
         combined = {}
         rrf_k = 60
 
-        for results in [semantic_results, keyword_results]:
+        weighted_results = [
+            (semantic_results, self.semantic_weight),
+            (keyword_results, self.keyword_weight)
+        ]
+
+        for results, weight in weighted_results:
             for rank, chunk in enumerate(results, start=1):
 
                 key = (
@@ -63,7 +74,9 @@ class HybridSearch:
                         "score": 0.0
                     }
 
-                combined[key]["score"] += 1 / (rrf_k + rank)
+                combined[key]["score"] += (
+                    weight / (rrf_k + rank)
+                )
 
         ranked_results = sorted(
             combined.values(),
