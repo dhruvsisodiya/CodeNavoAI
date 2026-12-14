@@ -1,9 +1,10 @@
-import os
+﻿import os
 import subprocess
 import tempfile
 from pathlib import Path
 
 from backend.app.services.architecture_service import ArchitectureService
+from backend.app.services.git_utils import get_git_executable
 from backend.app.services.repository import scan_repository, validate_github_url
 
 
@@ -22,7 +23,7 @@ class RepositoryArchitecture:
 
             subprocess.run(
                 [
-                    "git",
+                    get_git_executable(),
                     "-c", "credential.helper=",
                     "-c", "http.followRedirects=false",
                     "clone",

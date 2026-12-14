@@ -1,4 +1,4 @@
-import os
+﻿import os
 import re
 import subprocess
 import tempfile
@@ -6,6 +6,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from backend.app.services.chunker import chunk_text
+from backend.app.services.git_utils import get_git_executable
 from backend.app.services.js_parser import parse_js_code
 from backend.app.services.parser import parse_python_code
 from backend.app.services.security import (
@@ -136,7 +137,7 @@ def ingest_repository(url: str):
 
         subprocess.run(
             [
-                "git",
+                get_git_executable(),
                 "-c", "credential.helper=",
                 "-c", "http.followRedirects=false",
                 "clone",
