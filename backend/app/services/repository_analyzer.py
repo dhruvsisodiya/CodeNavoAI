@@ -26,12 +26,15 @@ class RepositoryAnalyzer:
             subprocess.run(
                 [
                     "git",
+                    "-c", "credential.helper=",
+                    "-c", "http.followRedirects=false",
                     "clone",
                     "--depth", "1",
                     "--single-branch",
+                    "--no-tags",
                     "--",
                     validated_url,
-                    str(repo_path)
+                    str(repo_path),
                 ],
                 check=True,
                 capture_output=True,
@@ -39,8 +42,8 @@ class RepositoryAnalyzer:
                 timeout=120,
                 env={
                     **os.environ,
-                    "GIT_TERMINAL_PROMPT": "0"
-                }
+                    "GIT_TERMINAL_PROMPT": "0",
+                },
             )
 
             files, languages = scan_repository(repo_path)
@@ -57,7 +60,7 @@ class RepositoryAnalyzer:
 
                 destination.parent.mkdir(
                     parents=True,
-                    exist_ok=True
+                    exist_ok=True,
                 )
 
                 destination.write_bytes(source.read_bytes())
@@ -67,7 +70,9 @@ class RepositoryAnalyzer:
                     "repository": validated_url,
                     "status": "no_python_files",
                     "total_issues": 0,
-                    "issues": []
+                    "security_issues": 0,
+                    "quality_issues": 0,
+                    "issues": [],
                 }
 
             result = self.analyzer.analyze(analysis_path)
@@ -78,5 +83,5 @@ class RepositoryAnalyzer:
                 "analyzed_files": len(python_files),
                 "languages": languages,
                 "status": "success",
-                **result
+                **result,
             }

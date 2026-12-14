@@ -8,6 +8,10 @@ from urllib.parse import urlparse
 from backend.app.services.chunker import chunk_text
 from backend.app.services.js_parser import parse_js_code
 from backend.app.services.parser import parse_python_code
+from backend.app.services.security import (
+    is_sensitive_file,
+    redact_secrets,
+)
 
 IGNORED_DIRS = {
     ".git",
@@ -17,7 +21,7 @@ IGNORED_DIRS = {
     ".venv-1",
     "venv",
     "dist",
-    "build"
+    "build",
 }
 
 LANGUAGES = {
@@ -33,11 +37,13 @@ LANGUAGES = {
     ".css": "CSS",
     ".sql": "SQL",
     ".json": "JSON",
-    ".md": "Markdown"
+    ".md": "Markdown",
 }
 
 MAX_FILES = 5000
 MAX_FILE_SIZE = 1024 * 1024
+MAX_TOTAL_SIZE = 20 * 1024 * 1024
+MAX_CHUNKS = 20000
 
 
 def validate_github_url(url: str):
@@ -50,7 +56,7 @@ def validate_github_url(url: str):
         or parsed.fragment
         or not re.fullmatch(
             r"/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/?",
-            parsed.path
+            parsed.path,
         )
     ):
         raise ValueError("Invalid GitHub repository URL")
@@ -67,22 +73,22 @@ def validate_github_url(url: str):
 def scan_repository(repo_path: Path):
     files = []
     languages = {}
+    total_size = 0
 
     for root, dirs, filenames in os.walk(repo_path):
-
-        dirs[:] = [
+        dirs[:] = sorted(
             d for d in dirs
-            if d not in IGNORED_DIRS
+            if d.lower() not in IGNORED_DIRS
             and not (Path(root) / d).is_symlink()
-        ]
+        )
 
-        for filename in filenames:
+        for filename in sorted(filenames):
             file_path = Path(root) / filename
 
             if file_path.is_symlink():
                 continue
 
-            if filename.startswith(".env"):
+            if is_sensitive_file(file_path):
                 continue
 
             extension = file_path.suffix.lower()
@@ -90,18 +96,31 @@ def scan_repository(repo_path: Path):
             if extension not in LANGUAGES:
                 continue
 
-            if file_path.stat().st_size > MAX_FILE_SIZE:
+            size = file_path.stat().st_size
+
+            if size > MAX_FILE_SIZE:
                 continue
+
+            if total_size + size > MAX_TOTAL_SIZE:
+                raise ValueError(
+                    "Repository exceeds indexing size limit"
+                )
 
             language = LANGUAGES[extension]
 
             files.append({
-                "path": file_path.relative_to(repo_path).as_posix(),
+                "path": file_path.relative_to(
+                    repo_path
+                ).as_posix(),
                 "language": language,
-                "size": file_path.stat().st_size
+                "size": size,
             })
 
-            languages[language] = languages.get(language, 0) + 1
+            total_size += size
+
+            languages[language] = (
+                languages.get(language, 0) + 1
+            )
 
             if len(files) >= MAX_FILES:
                 return files, languages
@@ -113,18 +132,20 @@ def ingest_repository(url: str):
     validated_url = validate_github_url(url)
 
     with tempfile.TemporaryDirectory() as temp_dir:
-
         repo_path = Path(temp_dir) / "repository"
 
         subprocess.run(
             [
                 "git",
+                "-c", "credential.helper=",
+                "-c", "http.followRedirects=false",
                 "clone",
                 "--depth", "1",
                 "--single-branch",
+                "--no-tags",
                 "--",
                 validated_url,
-                str(repo_path)
+                str(repo_path),
             ],
             check=True,
             capture_output=True,
@@ -132,8 +153,8 @@ def ingest_repository(url: str):
             timeout=120,
             env={
                 **os.environ,
-                "GIT_TERMINAL_PROMPT": "0"
-            }
+                "GIT_TERMINAL_PROMPT": "0",
+            },
         )
 
         files, languages = scan_repository(repo_path)
@@ -141,47 +162,57 @@ def ingest_repository(url: str):
         chunks = []
 
         for file in files:
-
             file_path = repo_path / file["path"]
             language = file["language"]
 
             source = file_path.read_text(
                 encoding="utf-8",
-                errors="replace"
+                errors="replace",
             )
 
-            # General text chunking
-            chunks.extend(
-                chunk_text(
-                    source,
-                    file["path"],
-                    language
-                )
+            file_chunks = chunk_text(
+                source,
+                file["path"],
+                language,
             )
 
-            # Python AST parsing
             if language == "Python":
-                chunks.extend(
+                file_chunks.extend(
                     parse_python_code(
                         source,
-                        file["path"]
+                        file["path"],
                     )
                 )
 
-            # JavaScript and TypeScript parsing
             elif language in {
                 "JavaScript",
                 "TypeScript",
                 "React",
-                "TypeScript React"
+                "TypeScript React",
             }:
-                chunks.extend(
+                file_chunks.extend(
                     parse_js_code(
                         source,
                         file["path"],
-                        language
+                        language,
                     )
                 )
+
+            for chunk in file_chunks:
+                chunk["code"] = redact_secrets(
+                    chunk["code"]
+                )
+
+                chunk["name"] = redact_secrets(
+                    chunk.get("name", "")
+                )
+
+            if len(chunks) + len(file_chunks) > MAX_CHUNKS:
+                raise ValueError(
+                    "Repository exceeds chunk limit"
+                )
+
+            chunks.extend(file_chunks)
 
         return {
             "repository": validated_url,
@@ -190,5 +221,5 @@ def ingest_repository(url: str):
             "files": files,
             "total_chunks": len(chunks),
             "chunks": chunks,
-            "status": "success"
+            "status": "success",
         }

@@ -23,13 +23,15 @@ class RepositoryArchitecture:
             subprocess.run(
                 [
                     "git",
+                    "-c", "credential.helper=",
+                    "-c", "http.followRedirects=false",
                     "clone",
-                    "--depth",
-                    "1",
+                    "--depth", "1",
                     "--single-branch",
+                    "--no-tags",
                     "--",
                     validated_url,
-                    str(repo_path)
+                    str(repo_path),
                 ],
                 check=True,
                 capture_output=True,
@@ -37,8 +39,8 @@ class RepositoryArchitecture:
                 timeout=120,
                 env={
                     **os.environ,
-                    "GIT_TERMINAL_PROMPT": "0"
-                }
+                    "GIT_TERMINAL_PROMPT": "0",
+                },
             )
 
             files, languages = scan_repository(repo_path)
@@ -49,14 +51,14 @@ class RepositoryArchitecture:
 
                 file_path = repo_path / file["path"]
 
-                if file_path.suffix not in (
+                if file_path.suffix.lower() not in (
                     ArchitectureService.LANGUAGES
                 ):
                     continue
 
                 sources[file["path"]] = file_path.read_text(
                     encoding="utf-8",
-                    errors="replace"
+                    errors="replace",
                 )
 
             architecture = (
@@ -69,5 +71,5 @@ class RepositoryArchitecture:
                 "repository": validated_url,
                 "status": "success",
                 "languages": languages,
-                **architecture
+                **architecture,
             }

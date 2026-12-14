@@ -3,6 +3,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from backend.app.services.security import redact_secrets
+
 
 class CodeAnalyzer:
 
@@ -10,11 +12,12 @@ class CodeAnalyzer:
 
         result = subprocess.run(
             command,
-            check=False, capture_output=True,
+            check=False,
+            capture_output=True,
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=120
+            timeout=120,
         )
 
         if result.returncode not in (0, 1):
@@ -32,12 +35,17 @@ class CodeAnalyzer:
             str(repo_path),
             "-f",
             "json",
-            "-q"
+            "-q",
         ])
 
         issues = []
 
         for issue in results.get("results", []):
+
+            message = redact_secrets(issue["issue_text"])
+
+            if issue["test_id"] in {"B105", "B106", "B107"}:
+                message = "Possible hardcoded credential detected."
 
             issues.append({
                 "tool": "Bandit",
@@ -48,8 +56,8 @@ class CodeAnalyzer:
                 "line": issue["line_number"],
                 "severity": issue["issue_severity"],
                 "confidence": issue["issue_confidence"],
-                "message": issue["issue_text"],
-                "rule": issue["test_id"]
+                "message": message,
+                "rule": issue["test_id"],
             })
 
         return issues
@@ -65,7 +73,7 @@ class CodeAnalyzer:
             "--isolated",
             "--no-cache",
             "--output-format",
-            "json"
+            "json",
         ])
 
         issues = []
@@ -80,8 +88,8 @@ class CodeAnalyzer:
                 ).as_posix(),
                 "line": issue["location"]["row"],
                 "severity": "UNCLASSIFIED",
-                "message": issue["message"],
-                "rule": issue["code"]
+                "message": redact_secrets(issue["message"]),
+                "rule": issue["code"],
             })
 
         return issues
@@ -100,5 +108,5 @@ class CodeAnalyzer:
             "total_issues": len(security) + len(quality),
             "security_issues": len(security),
             "quality_issues": len(quality),
-            "issues": security + quality
+            "issues": security + quality,
         }
